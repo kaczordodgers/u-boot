@@ -1577,8 +1577,9 @@ static bool aurora_esp_uuid_on_nvme(const char *uuid)
 			continue;
 
 		for (p = 1; p <= MAX_SEARCH_PARTITIONS; p++) {
+			/* A removed partition leaves an empty entry */
 			if (part_get_info(nvme_blk, p, &info) < 0)
-				break;
+				continue;
 			if (!(info.bootable & PART_EFI_SYSTEM_PARTITION))
 				continue;
 			if (!strcasecmp(uuid, info.uuid))
@@ -1697,7 +1698,7 @@ static char *asahi_esp_devpart(void)
 		named_uuid[0] = other_uuid[0] = first_uuid[0] = '\0';
 		for (p = 1; p <= MAX_SEARCH_PARTITIONS; p++) {
 			if (part_get_info(nvme_blk, p, &info) < 0)
-				break;
+				continue;
 			if (!(info.bootable & PART_EFI_SYSTEM_PARTITION))
 				continue;
 

@@ -29,7 +29,7 @@ static struct { int uclass_id, devnum, part; } efi_system_partition;
 
 /* Test disk: argv[2..] are "uuid:flags", E = ESP, R = readable,
  * L = EFI/BOOT/BOOTAA64.EFI, V = vendorfw/firmware.cpio,
- * I = aurora/install-ids. */
+ * I = aurora/install-ids, - = an empty entry of the partition table. */
 static int nparts;
 static char *pid[16], *pflags[16];
 static const char *named, *legacy;
@@ -64,7 +64,7 @@ static struct blk_desc *blk_get_devnum_by_uclass_id(int id, int devnum)
 static struct udevice *dev_get_parent(struct udevice *d) { return d; }
 static int part_get_info(struct blk_desc *d, int p, struct disk_partition *info)
 {
-	if (p > nparts)
+	if (p > nparts || has(p, '-'))
 		return -1;
 	strlcpy(info->uuid, pid[p - 1], sizeof(info->uuid));
 	info->bootable = has(p, 'E') ? PART_EFI_SYSTEM_PARTITION : 0;
@@ -176,6 +176,14 @@ CASES = [
     # Matching ignores UUID case, as before.
     ('named-upper-case', OS_B.upper(), [f'{OS_A}:ERLV', f'{OS_B}:ERLV'],
      '0:2', False, None),
+    # A removed installation left empty entries in the partition table: the
+    # ESPs behind them count.
+    ('named-loader-after-gap', OS_B,
+     [f'{ROOT}:R', f'{GONE}:-', f'{GONE}:-', f'{OS_B}:ERLV'],
+     '0:4', False, None),
+    ('stub-two-installs-gap', STUB,
+     [f'{STUB}:ER', f'{OS_A}:ERLV', f'{GONE}:-', f'{OS_B}:ERLV'],
+     '0:1', False, None),
     # No ESP at all.
     ('no-esp', OS_A, [f'{ROOT}:R'], '-', False, None),
 ]
@@ -235,3 +243,11 @@ def test_chosen_esp_precedence(esp_binary, aurora, legacy, expected):
                           f'{OS_B}:ERLV'], check=True,
                          capture_output=True, text=True).stdout
     assert out.splitlines()[-1] == f'RESULT devpart={expected} moved=0 uuid=-', out
+
+
+def test_chosen_esp_after_gap(esp_binary):
+    # The ESP named by aurora, wins over the asahi, one behind a gap too.
+    out = subprocess.run([str(esp_binary), '--legacy', OS_A, OS_B,
+                          f'{OS_A}:ERLV', f'{GONE}:-', f'{OS_B}:ERLV'],
+                         check=True, capture_output=True, text=True).stdout
+    assert out.splitlines()[-1] == 'RESULT devpart=0:3 moved=0 uuid=-', out
