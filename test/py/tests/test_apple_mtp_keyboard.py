@@ -71,6 +71,8 @@ static u8 tx[256], replay[2048];static size_t tx_size,replay_size;
 static u32 rx_pending;static bool hdr_queued;static struct dchid_hdr queued_hdr;
 static ulong ticks,rx_at;static int remove_error,expected_error;static unsigned helper_removes,stalled_reads;
 static u32 pending_bytes,producer_extra,producer_at,lag_reads;static bool inject_lag;static u32 remote_space=2048;
+static u32 late_bytes;static unsigned delays,packets,dropped;
+static void mdelay(ulong ms) { ticks+=ms;delays++;pending_bytes+=late_bytes;late_bytes=0; }
 static ulong get_timer(ulong base) { return ++ticks-base; }
 static u32 readl(const void *p) {
     if(p==local+DATA_TX_FREE)return 64;
@@ -81,6 +83,7 @@ static u32 readl(const void *p) {
 static void writel(u32 v, void *p) {
     if(p==local+DATA_TX32) { assert(tx_size+4<=sizeof(tx));memcpy(tx+tx_size,&v,4);tx_size+=4; }
     else if(p==remote+DATA_TX32) { assert(replay_size+4<=sizeof(replay));memcpy(replay+replay_size,&v,4);replay_size+=4;if(inject_lag){lag_reads=2;inject_lag=false;}if(producer_at&&replay_size>=producer_at)producer_extra=24; }
+    else if(p==remote+DATA_TX8) { assert(replay_size<sizeof(replay));replay[replay_size++]=v; }
     else assert(p==irq+DCHID_IRQ_MASK || p==irq+DCHID_IRQ_FLAG);
 }
 static int dockchannel_read(struct udevice *dev,void *p,size_t size) {
@@ -89,6 +92,7 @@ static int dockchannel_read(struct udevice *dev,void *p,size_t size) {
         assert(size==sizeof(queued_hdr)&&rx_pending>=size);
         memcpy(p,&queued_hdr,size);hdr_queued=false;rx_pending-=size;return size;
     }
+    if(!p) { assert(size==pending_bytes);dropped+=size;pending_bytes=0;return size; }
     assert(size==wire_size);memcpy(p,wire,size);rx_pending-=rx_pending ? size : 0;return size;
 }
 static int apple_rtkit_helper_poll(struct udevice *d,int timeout) { assert(d&&!timeout);return 0; }
@@ -100,7 +104,11 @@ static int device_remove(struct udevice *d,int flags) {
     (void)d;assert(flags==DM_REMOVE_NORMAL);helper_removes++;return remove_error;
 }
 static int apple_mtp_kbd_check(struct input_config *input) {
-    (void)input;stalled_reads++;return 0; /* Inject a drain consumer with no progress. */
+    (void)input;assert(++stalled_reads<10000);
+    /* Like the real one, no progress without a whole 8-byte packet. */
+    if(pending_bytes>=8) { pending_bytes-=8;packets++; }
+    else if(stalled_reads>=5000) { pending_bytes+=late_bytes;late_bytes=0; }
+    return 0;
 }
 '''
     for name in ('dockchannel_write', 'dchid_sum', 'dchid_comm_set_report',
@@ -111,6 +119,17 @@ static int apple_mtp_kbd_check(struct input_config *input) {
     unit += live.replace('apple_mtp_kbd_check(', 'mtp_kbd_check_live(', 1)
     unit += r'''
 static u8 expected[2048];static size_t expected_size;
+/* Hand over a keyboard other than J713 with this many bytes in its FIFO. */
+static void handoff(bool running,u32 pending,u32 late) {
+    struct apple_mtp_kbd_priv priv={.announce=running,.local=local,.rmt=remote,.irq_base=irq,
+        .init_size=expected_size,.pkt=malloc(16),.init_data=malloc(expected_size)};
+    struct keyboard_priv uc={0};struct udevice dev={.priv=&priv,.uc=&uc};
+    uc.input.dev=&dev;memcpy(priv.init_data,expected,expected_size);
+    pending_bytes=pending;late_bytes=late;delays=packets=dropped=stalled_reads=0;
+    assert(!apple_mtp_kbd_handoff(&dev)&&!pending_bytes&&!late_bytes);
+    assert(replay_size==expected_size&&!memcmp(replay,expected,expected_size));
+    replay_size=0;
+}
 static void deliver(struct input_config *input,u8 iface,const void *data,size_t size,bool preserve,bool corrupt) {
     struct dchid_hdr hdr={.hdr_len=8,.channel=DCHID_CHANNEL_REPORT,.iface=iface,
                           .length=sizeof(struct dchid_subhdr)+ALIGN(size,4)};
@@ -224,6 +243,15 @@ int main(void) {
     /* A paused producer leaves partial bytes: removal must terminate. */
     broken=priv;broken.helper=NULL;broken.retained_handoff=true;dev.priv=&broken;pending_bytes=4;
     assert(apple_mtp_kbd_handoff(&dev)==-ETIME&&stalled_reads);
+    /* Stopped producer: whole packets are read, a cut header is dropped. */
+    handoff(false,0,0);assert(!delays&&!packets&&!dropped);
+    handoff(false,24,0);assert(!delays&&packets==3&&!dropped);
+    handoff(false,4,0);assert(delays==1&&!packets&&dropped==4);
+    handoff(false,8*200+7,0);assert(delays==1&&packets==200&&dropped==7);
+    /* The rest came after all: nothing is dropped. */
+    handoff(false,4,4);assert(delays==1&&packets==1&&!dropped);
+    /* A producer that still runs finishes its header: wait for it. */
+    handoff(true,4,4);assert(!delays&&packets==1&&!dropped);
     pending_bytes=0;dev.priv=&priv;
     remote_space=priv.init_size-4;
     assert(apple_mtp_kbd_replay_j713(&priv)==-ETIME&&!replay_size);

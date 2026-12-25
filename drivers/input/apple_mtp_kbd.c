@@ -17,6 +17,7 @@
 #include <asm/arch/rtkit.h>
 #include <asm/io.h>
 #include <asm/unaligned.h>
+#include <linux/delay.h>
 #include <linux/input.h>
 #include "apple_kbd.h"
 
@@ -616,6 +617,7 @@ static int apple_mtp_kbd_handoff(struct udevice *dev)
 	struct keyboard_priv *uc_priv = dev_get_uclass_priv(dev);
 	struct input_config *input = &uc_priv->input;
 	ulong start;
+	u32 pending;
 	int i, ret;
 
 	if (priv->helper) {
@@ -638,9 +640,19 @@ static int apple_mtp_kbd_handoff(struct udevice *dev)
 
 	/* A stopped producer may leave a partial header that never grows. */
 	start = get_timer(0);
-	while (readl(priv->local + DATA_RX_COUNT)) {
+	while ((pending = readl(priv->local + DATA_RX_COUNT))) {
 		if (priv->j713 && get_timer(start) >= 100)
 			return -ETIME;
+		/* Only announcing keyboards can have a helper that still runs. */
+		if (!priv->announce && pending < sizeof(struct dchid_hdr)) {
+			mdelay(100);
+			if (readl(priv->local + DATA_RX_COUNT) != pending)
+				continue;
+			/* Linux must not read them as the start of the replay. */
+			dockchannel_read(dev, NULL, pending);
+			dev_err(dev, "Dropped %u bytes of a cut header\n", pending);
+			break;
+		}
 		ret = apple_mtp_kbd_check(input);
 		if (ret < 0) {
 			dev_err(dev, "Failed to drain FIFO\n");
