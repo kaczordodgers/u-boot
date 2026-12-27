@@ -47,6 +47,7 @@ obj-$(CONFIG_USB_XHCI_HCD) += xhci.o xhci-mem.o xhci-ring.o
 obj-$(CONFIG_USB_XHCI_DWC3) += xhci-dwc3.o
 ifeq ($(CONFIG_USB_XHCI_DWC3)$(CONFIG_APPLE_DART),yy)
 obj-$(CONFIG_APPLE_ATCPHY) += xhci-apple.o
+obj-$(CONFIG_APPLE_USB_DIAG) += apple-usb-diag.o
 endif
 obj-$(CONFIG_USB_XHCI_DWC3_OF_SIMPLE) += dwc3-of-simple.o
 obj-$(CONFIG_USB_XHCI_EXYNOS) += xhci-exynos5.o

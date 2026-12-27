@@ -36,6 +36,15 @@ config USB_XHCI_DWC3
 	  Say Y or if your system has a Dual Role SuperSpeed
 	  USB controller based on the DesignWare USB3 IP Core.
 
+config APPLE_USB_DIAG
+	bool "Record the start of the M4 Pro and M4 Max USB-C hosts in uboot.env"
+	depends on APPLE_ATCPHY && APPLE_DART && APPLE_SN201202X
+	depends on USB_XHCI_DWC3 && USB_STORAGE && CMD_USB && ENV_IS_IN_FAT
+	help
+	  A test aid for Macs without a serial console. It keeps what each
+	  step of these hosts' start did in u126_* environment variables and
+	  saves them to uboot.env during every boot. Not for normal use.
+
 config USB_XHCI_DWC3_OF_SIMPLE
 	bool "DesignWare USB3 DRD Generic OF Simple Glue Layer"
 	depends on DM_USB

@@ -48,4 +48,7 @@ int apple_sn201202x_host_power(struct udevice *dev);
  */
 int apple_sn201202x_host_power_off(struct udevice *dev);
 
+/* Test aid: the controller's registers as text, before and after S0 if it was not there */
+void apple_sn201202x_diag(struct udevice *dev, char *buf, size_t size);
+
 #endif

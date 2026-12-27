@@ -40,6 +40,8 @@
 #define  TPS_STATUS_PLUG_PRESENT BIT(0)
 #define  TPS_STATUS_SOURCE	BIT(5)	/* the port supplies the partner */
 #define TPS_REG_POWER_STATE	0x20
+#define TPS_REG_POWER_STATUS	0x3f
+#define TPS_REG_DATA_STATUS	0x5f
 #define  TPS_POWER_STATE_S0	0
 
 #define TPS_CMD_INVALID		0x444d4321	/* "!CMD" */
@@ -341,6 +343,59 @@ int apple_sn201202x_host_power_off(struct udevice *dev)
 
 	return 0;
 }
+
+#if IS_ENABLED(CONFIG_APPLE_USB_DIAG)
+static int sn201202x_diag_regs(struct udevice *dev, char *buf, size_t size)
+{
+	u8 state = 0xff, st[4] = {}, pwr[2] = {}, data[4] = {};
+	int ret;
+
+	ret = sn201202x_read(dev, TPS_REG_POWER_STATE, &state, 1);
+	if (!ret)
+		ret = sn201202x_read(dev, TPS_REG_STATUS, st, sizeof(st));
+	if (!ret)
+		ret = sn201202x_read(dev, TPS_REG_POWER_STATUS, pwr, sizeof(pwr));
+	if (!ret)
+		ret = sn201202x_read(dev, TPS_REG_DATA_STATUS, data, sizeof(data));
+	snprintf(buf, size, "ret=%d state=%x status=%02x%02x%02x%02x pwr=%02x%02x data=%02x%02x%02x%02x",
+		 ret, state, st[3], st[2], st[1], st[0], pwr[1], pwr[0],
+		 data[3], data[2], data[1], data[0]);
+
+	return ret ? ret : state;
+}
+
+/*
+ * S0 is the state that the stage before U-Boot asks for and that Linux runs
+ * the controller in, so a controller taken there stays there.
+ */
+void apple_sn201202x_diag(struct udevice *dev, char *buf, size_t size)
+{
+	u8 mode[4] = {};
+	ulong start;
+	size_t len;
+	int ret;
+
+	ret = sn201202x_wake(dev, mode);
+	if (ret) {
+		snprintf(buf, size, "wake=%d", ret);
+		return;
+	}
+	len = snprintf(buf, size, "mode=%02x%02x%02x%02x ", mode[0], mode[1],
+		       mode[2], mode[3]);
+	ret = sn201202x_diag_regs(dev, buf + len, size - len);
+	if (ret <= TPS_POWER_STATE_S0 || memcmp(mode, "APP ", sizeof(mode)))
+		return;
+
+	start = get_timer(0);
+	ret = sn201202x_cmd(dev, "SSPS", TPS_POWER_STATE_S0);
+	while (!ret && get_timer(start) < TPS_ATTACH_MS && sn201202x_plug(dev) == 0)
+		mdelay(TPS_ATTACH_POLL_MS);
+	len = strlen(buf);
+	len += snprintf(buf + len, size - len, " ssps=%d wait=%lu ", ret,
+			get_timer(start));
+	sn201202x_diag_regs(dev, buf + len, size - len);
+}
+#endif
 
 /*
  * The graph: the PHY's port 0 goes to port 1 of the controller's connector,

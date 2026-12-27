@@ -4,6 +4,7 @@
  * only. Type-C negotiation and SuperSpeed routing belong to the OS.
  */
 
+#include <apple_usb_diag.h>
 #include <dm.h>
 #include <generic-phy.h>
 #include <reset.h>
@@ -114,9 +115,11 @@ static int apple_xhci_probe(struct udevice *dev)
 	int ret;
 
 	ret = apple_xhci_check_port(dev);
+	apple_usb_diag_step(dev, "check_port", ret);
 	if (ret)
 		return ret;
 	ret = apple_xhci_check_dma(dev);
+	apple_usb_diag_step(dev, "check_dma", ret);
 	if (ret)
 		return ret;
 	hccr = dev_read_addr_size_name_ptr(dev, "dwc3-core", &size);
@@ -125,24 +128,30 @@ static int apple_xhci_probe(struct udevice *dev)
 		return -EINVAL;
 
 	ret = reset_get_by_index(dev, 0, &plat->reset);
+	apple_usb_diag_step(dev, "reset_get", ret);
 	if (ret)
 		return ret;
 
 	/* Stop inherited state on every start, including after usb stop. */
 	ret = reset_assert(&plat->reset);
+	apple_usb_diag_step(dev, "reset_assert", ret);
 	if (ret)
 		goto free_reset;
 	ret = reset_deassert(&plat->reset);
+	apple_usb_diag_step(dev, "reset_deassert", ret);
 	if (ret)
 		goto assert_reset;
 	ret = dwc3_setup_phy(dev, &plat->phys);
+	apple_usb_diag_step(dev, "setup_phy", ret);
 	if (ret)
 		goto assert_reset;
 
 	core = (void *)hccr + DWC3_REG_OFFSET;
 	ret = dwc3_core_init(core);
+	apple_usb_diag_step(dev, "core_init", ret);
 	if (ret)
 		goto shutdown;
+	apple_usb_diag_core_ready(dev, hccr);
 	dwc3_set_mode(core, DWC3_GCTL_PRTCAP_HOST);
 	caplen = HC_LENGTH(xhci_readl(&hccr->cr_capbase));
 	if (caplen < sizeof(*hccr) || !IS_ALIGNED(caplen, sizeof(u32))) {
@@ -151,6 +160,7 @@ static int apple_xhci_probe(struct udevice *dev)
 	}
 	hcor = (void *)hccr + caplen;
 	ret = xhci_register(dev, hccr, hcor);
+	apple_usb_diag_step(dev, "xhci_register", ret);
 	if (!ret)
 		return 0;
 

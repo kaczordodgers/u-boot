@@ -418,6 +418,8 @@ def test_apple_usb2_stop(tmp_path):
 #include <stdint.h>
 #include <string.h>
 typedef unsigned int u32;
+#define apple_usb_diag_step(...) ((void)0)
+#define apple_usb_diag_core_ready(...) ((void)0)
 struct regs { u32 or_usbsts, irq_pending; };
 struct xhci_ctrl { struct regs *hcor, *ir_set; void *dcbaa; };
 struct apple_xhci_plat { int reset, phys; };

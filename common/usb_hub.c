@@ -22,6 +22,7 @@
  */
 
 #include <command.h>
+#include <apple_usb_diag.h>
 #include <dm.h>
 #include <env.h>
 #include <errno.h>
@@ -526,7 +527,9 @@ static int usb_scan_port(struct usb_device_scan *usb_scan)
 	/* A new USB device is ready at this point */
 	debug("devnum=%d port=%d: USB dev found\n", dev->devnum, i + 1);
 
-	usb_hub_port_connect_change(dev, i);
+	ret = usb_hub_port_connect_change(dev, i);
+	apple_usb_diag_connect(dev->dev, i + 1, portstatus, portchange, ret);
+	ret = 0;
 
 	if (portchange & USB_PORT_STAT_C_ENABLE) {
 		debug("port %d enable change, status %x\n", i + 1, portstatus);
