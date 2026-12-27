@@ -39,6 +39,8 @@
 #define TPS_REG_STATUS		0x1a
 #define  TPS_STATUS_PLUG_PRESENT BIT(0)
 #define  TPS_STATUS_SOURCE	BIT(5)	/* the port supplies the partner */
+#define TPS_REG_POWER_STATUS	0x3f
+#define TPS_REG_DATA_STATUS	0x5f
 #define TPS_REG_POWER_STATE	0x20
 #define  TPS_POWER_STATE_S0	0
 
@@ -336,6 +338,19 @@ int apple_sn201202x_host_attach(struct udevice *dev)
 			return APPLE_SN201202X_EMPTY;
 		mdelay(TPS_ATTACH_POLL_MS);
 	}
+}
+
+int apple_sn201202x_diag_state(struct udevice *dev, u8 *buf)
+{
+	int ret;
+
+	ret = sn201202x_read(dev, TPS_REG_STATUS, buf, 4);
+	if (!ret)
+		ret = sn201202x_read(dev, TPS_REG_POWER_STATUS, buf + 4, 2);
+	if (!ret)
+		ret = sn201202x_read(dev, TPS_REG_DATA_STATUS, buf + 6, 4);
+
+	return ret;
 }
 
 int apple_sn201202x_host_power_off(struct udevice *dev)

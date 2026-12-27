@@ -5,6 +5,7 @@
  */
 
 #include <apple_sn201202x.h>
+#include <apple_usb_diag.h>
 #include <dm.h>
 #include <generic-phy.h>
 #include <reset.h>
@@ -14,6 +15,7 @@
 #include <asm/arch/dart.h>
 #include <asm/io.h>
 #include <dm/device_compat.h>
+#include <dm/device-internal.h>
 #include <dt-bindings/phy/phy.h>
 #include <linux/usb/dwc3.h>
 #include <linux/usb/otg.h>
@@ -112,7 +114,7 @@ static int apple_xhci_check_port(struct udevice *dev)
 static void apple_xhci_wake_port(struct udevice *dev)
 {
 	struct ofnode_phandle_args phy;
-	struct udevice *hpm;
+	struct udevice *hpm = NULL;
 	int ret;
 
 	if (!IS_ENABLED(CONFIG_APPLE_SN201202X) ||
@@ -126,6 +128,7 @@ static void apple_xhci_wake_port(struct udevice *dev)
 		ret = apple_sn201202x_host_attach(hpm);
 	if (ret < 0)
 		dev_warn(dev, "port controller not woken (%d)\n", ret);
+	apple_usb_diag_wake(dev, hpm, ret);
 }
 
 static int apple_xhci_probe(struct udevice *dev)
@@ -235,6 +238,44 @@ static int apple_xhci_remove(struct udevice *dev)
 
 	return 0;
 }
+
+#if IS_ENABLED(CONFIG_APPLE_USB_DIAG)
+int apple_xhci_diag_restart(struct udevice *dev)
+{
+	struct apple_xhci_plat *plat = dev_get_plat(dev);
+	struct xhci_ctrl *ctrl = dev_get_priv(dev);
+	struct xhci_hccr *hccr = ctrl->hccr;
+	struct xhci_hcor *hcor = ctrl->hcor;
+	struct dwc3 *core = (void *)hccr + DWC3_REG_OFFSET;
+	int ret;
+
+	ret = xhci_stop(ctrl);
+	if (ret)
+		return ret;
+	xhci_cleanup(ctrl);
+
+	ret = dwc3_core_init(core);
+	if (!ret) {
+		dwc3_set_mode(core, DWC3_GCTL_PRTCAP_HOST);
+		ret = xhci_register(dev, hccr, hcor);
+	}
+	if (ret) {
+		/* Its rings are gone: leave it stopped, for a new probe. */
+		reset_assert(&plat->reset);
+		device_chld_remove(dev, NULL, DM_REMOVE_NORMAL);
+		dev_bic_flags(dev, DM_FLAG_ACTIVATED);
+	}
+
+	return ret;
+}
+
+int apple_xhci_diag_phy(struct udevice *dev, uint off_ms)
+{
+	struct apple_xhci_plat *plat = dev_get_plat(dev);
+
+	return apple_atcphy_diag_restart(plat->reset.dev, off_ms);
+}
+#endif
 
 static const struct udevice_id apple_xhci_ids[] = {
 	{ .compatible = "apple,t8132-dwc3" },

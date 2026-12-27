@@ -11,6 +11,7 @@
  * conditions and disclaimer, which also apply to binary distributions.
  */
 
+#include <apple_usb_diag.h>
 #include <dm.h>
 #include <dm/device-internal.h>
 #include <dm/device_compat.h>
@@ -154,6 +155,9 @@ static void clear32(void __iomem *reg, u32 clear)
 {
 	mask32(reg, clear, 0);
 }
+
+/* Test aid: the T6040 sequences leave the running DWC3 alone. */
+static bool diag_keep_dwc3;
 
 /* Apply an "apple,tunable-*" property: <offset mask value> triplets. */
 static int atcphy_apply_tunable(struct udevice *dev, void __iomem *regs,
@@ -676,7 +680,8 @@ static int atcphy_t6040_stop(struct apple_atcphy_priv *priv)
 			  USB2PHY_MISCTUNE_REFCLK_GATE_OFF;
 	u32 aon, ctl, mode, tune;
 
-	atcphy_dwc3_reset_assert(priv);
+	if (!diag_keep_dwc3)
+		atcphy_dwc3_reset_assert(priv);
 
 	ctl = readl(priv->usb2phy + USB2PHY_CTL);
 	if (ctl == ~0U)
@@ -698,7 +703,8 @@ static int atcphy_t6040_stop(struct apple_atcphy_priv *priv)
 	mode = readl(priv->usb2phy + USB2PHY_USBCTL);
 	tune = readl(priv->usb2phy + USB2PHY_MISCTUNE);
 	if (aon == ~0U || ctl == ~0U || mode == ~0U || tune == ~0U ||
-	    (aon & aon_mask) != PIPEHANDLER_AON_GEN_DWC3_FORCE_CLAMP_EN ||
+	    (!diag_keep_dwc3 &&
+	     (aon & aon_mask) != PIPEHANDLER_AON_GEN_DWC3_FORCE_CLAMP_EN) ||
 	    (ctl & ctl_mask) != ctl_mask ||
 	    (mode & USB2PHY_USBCTL_USB_MODE) != USB2PHY_USBCTL_ISOLATION ||
 	    (tune & gates) != gates)
@@ -742,7 +748,8 @@ static int atcphy_t6040_start(struct udevice *dev)
 	u32 aon, status;
 	int ret;
 
-	atcphy_setup_pipehandler_dummy(priv);
+	if (!diag_keep_dwc3)
+		atcphy_setup_pipehandler_dummy(priv);
 
 	/*
 	 * Keep the five signal mutations separate, matching Linux's
@@ -800,7 +807,8 @@ static int atcphy_t6040_start(struct udevice *dev)
 		return -EIO;
 	}
 
-	atcphy_dwc3_reset_deassert(priv);
+	if (!diag_keep_dwc3)
+		atcphy_dwc3_reset_deassert(priv);
 	aon = readl(priv->pipehandler + PIPEHANDLER_AON_GEN);
 	if (aon == ~0U ||
 	    (aon & aon_mask) != PIPEHANDLER_AON_GEN_DWC3_RESET_N) {
@@ -810,6 +818,24 @@ static int atcphy_t6040_start(struct udevice *dev)
 
 	return 0;
 }
+
+#if IS_ENABLED(CONFIG_APPLE_USB_DIAG)
+int apple_atcphy_diag_restart(struct udevice *dev, uint off_ms)
+{
+	struct apple_atcphy_priv *priv = dev_get_priv(dev);
+	int ret;
+
+	diag_keep_dwc3 = true;
+	ret = atcphy_t6040_stop(priv);
+	if (!ret) {
+		mdelay(off_ms);
+		ret = atcphy_t6040_start(dev);
+	}
+	diag_keep_dwc3 = false;
+
+	return ret;
+}
+#endif
 
 /*
  * On direct Type-C ports the USB2 and PIPE banks are independent of

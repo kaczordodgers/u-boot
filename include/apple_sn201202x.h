@@ -62,4 +62,8 @@ int apple_sn201202x_host_attach(struct udevice *dev);
  */
 int apple_sn201202x_host_power_off(struct udevice *dev);
 
+/* Test aid: read the status (4 bytes), power status (2) and data status (4) */
+#define APPLE_SN201202X_DIAG_LEN	10
+int apple_sn201202x_diag_state(struct udevice *dev, u8 *buf);
+
 #endif
