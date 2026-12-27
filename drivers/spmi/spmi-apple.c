@@ -27,6 +27,7 @@
 #define  SPMI_REPLY_ADDR	GENMASK(14, 8)
 #define  SPMI_REPLY_OPCODE	GENMASK(7, 0)
 
+#define SPMI_OPC_SHUTDOWN	0x12
 #define SPMI_OPC_WAKEUP		0x13
 #define SPMI_OPC_EXT_WRITE	0x00
 #define SPMI_OPC_EXT_READ	0x20
@@ -138,6 +139,11 @@ static int apple_spmi_cmd(struct udevice *bus, u8 sid, u8 opc, u16 extra,
 	uthread_mutex_unlock(&priv->lock);
 
 	return ret;
+}
+
+int apple_spmi_shutdown(struct udevice *bus, u8 sid)
+{
+	return apple_spmi_cmd(bus, sid, SPMI_OPC_SHUTDOWN, 0, NULL, 0, NULL, 0);
 }
 
 int apple_spmi_wakeup(struct udevice *bus, u8 sid)

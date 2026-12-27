@@ -5,6 +5,7 @@
  */
 
 #include <apple_sn201202x.h>
+#include <apple_usb_diag.h>
 #include <dm.h>
 #include <generic-phy.h>
 #include <reset.h>
@@ -116,7 +117,8 @@ static void apple_xhci_wake_port(struct udevice *dev)
 	int ret;
 
 	if (!IS_ENABLED(CONFIG_APPLE_SN201202X) ||
-	    !device_is_compatible(dev, "apple,t6040-dwc3"))
+	    !device_is_compatible(dev, "apple,t6040-dwc3") ||
+	    apple_usb_diag_leave_asleep())
 		return;
 
 	ret = dev_read_phandle_with_args(dev, "phys", "#phy-cells", 0, 0, &phy);
@@ -124,6 +126,7 @@ static void apple_xhci_wake_port(struct udevice *dev)
 		ret = apple_sn201202x_get_by_phy(phy.node, &hpm);
 	if (!ret)
 		ret = apple_sn201202x_host_attach(hpm);
+	apple_usb_diag_wake(dev, ret);
 	if (ret < 0)
 		dev_warn(dev, "port controller not woken (%d)\n", ret);
 }
@@ -155,6 +158,7 @@ static int apple_xhci_probe(struct udevice *dev)
 		return ret;
 
 	apple_xhci_wake_port(dev);
+	apple_usb_diag_phy(dev);
 
 	/* Stop inherited state on every start, including after usb stop. */
 	ret = reset_assert(&plat->reset);

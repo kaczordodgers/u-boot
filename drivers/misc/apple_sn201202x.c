@@ -19,6 +19,7 @@
  */
 
 #include <apple_sn201202x.h>
+#include <apple_usb_diag.h>
 #include <bootstage.h>
 #include <dm.h>
 #include <errno.h>
@@ -323,6 +324,7 @@ int apple_sn201202x_host_attach(struct udevice *dev)
 	ret = apple_sn201202x_host_power(dev);
 	if (ret != APPLE_SN201202X_KEPT)
 		return ret;
+	apple_usb_diag_awake(sn201202x_plug(dev));
 
 	if (!start)
 		start = get_timer(0);
@@ -336,6 +338,31 @@ int apple_sn201202x_host_attach(struct udevice *dev)
 			return APPLE_SN201202X_EMPTY;
 		mdelay(TPS_ATTACH_POLL_MS);
 	}
+}
+
+int apple_sn201202x_diag_sleep(struct udevice *dev)
+{
+	struct sn201202x_priv *priv = dev_get_priv(dev);
+
+	return apple_spmi_shutdown(dev->parent, priv->sid);
+}
+
+/* A sleeping controller acks a selection, but does not complete it. */
+int apple_sn201202x_diag_asleep(struct udevice *dev)
+{
+	struct sn201202x_priv *priv = dev_get_priv(dev);
+	u8 val = 0;
+
+	if (apple_spmi_zero_write(dev->parent, priv->sid, TPS_REG_MODE))
+		return 0;
+	mdelay(5);
+	if (apple_spmi_ext_read(dev->parent, priv->sid, TPS_SPMI_SELECT, &val, 1) ||
+	    val != TPS_REG_MODE)
+		return 0;
+	val = 0;
+	apple_spmi_ext_read(dev->parent, priv->sid, TPS_SPMI_DATA, &val, 1);
+
+	return val ? -EBUSY : 0;
 }
 
 int apple_sn201202x_host_power_off(struct udevice *dev)

@@ -35,6 +35,7 @@ struct uthread_mutex { int unused; };
 struct udevice { struct udevice *parent; void *priv; };
 #define dev_get_priv(dev) ((dev)->priv)
 #define sn201202x_mark(dev, what) ((void)0)
+#define apple_usb_diag_awake(plug) ((void)(plug))
 static ulong now_us;
 #define get_timer(base) (now_us / 1000 - (base))
 #define udelay(us) ((void)(now_us += (us)))
@@ -108,8 +109,11 @@ static void writel(u32 val, void *addr)
     if (op == SPMI_OPC_WAKEUP) {
         awake = true;
         reply(val, NULL, 0);
+    } else if (op == SPMI_OPC_SHUTDOWN) {
+        awake = false;
+        reply(val, NULL, 0);
     } else if (op & SPMI_OPC_ZERO_WRITE) {
-        sel = op & 0x7f;
+        sel = (op & 0x7f) | (awake ? 0 : TPS_SPMI_SELECT_BUSY);
         reply(val, NULL, 0);
     } else if ((op & 0xf0) == SPMI_OPC_EXT_READ) {
         if (val >> 16 == TPS_SPMI_SELECT)
@@ -141,6 +145,12 @@ static ulong check(const char *mode, u8 state, int attach, int want, int want_ss
     assert(apple_sn201202x_host_attach(&dev) == want);
     assert(ssps == want_ssps);
     assert(dead || awake);
+    if (!dead) {
+        assert(apple_sn201202x_diag_asleep(&dev) == -EBUSY);
+        assert(!apple_sn201202x_diag_sleep(&dev) && !awake);
+        assert(!apple_sn201202x_diag_asleep(&dev));
+        assert(apple_sn201202x_host_power(&dev) >= 0 && awake);
+    }
     return (now_us - start) / 1000;
 }
 

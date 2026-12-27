@@ -62,4 +62,9 @@ int apple_sn201202x_host_attach(struct udevice *dev);
  */
 int apple_sn201202x_host_power_off(struct udevice *dev);
 
+/* Test aid: put the controller to sleep; 0 if it took the command */
+int apple_sn201202x_diag_sleep(struct udevice *dev);
+/* Test aid: 0 if the controller, not woken for this, does not answer */
+int apple_sn201202x_diag_asleep(struct udevice *dev);
+
 #endif

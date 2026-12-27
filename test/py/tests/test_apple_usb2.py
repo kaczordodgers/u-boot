@@ -470,6 +470,7 @@ static bool rings_mapped;
 #define apple_xhci_check_port(dev) 0
 #define apple_xhci_check_dma(dev) 0
 #define apple_xhci_wake_port(dev) record('H')
+#define apple_usb_diag_phy(dev) ((void)0)
 #define dev_read_addr_size_name_ptr(dev, name, size) (*(size) = sizeof(caps), &caps)
 #define IS_ALIGNED(addr, align) (!((addr) % (align)))
 #define reset_get_by_index(dev, i, rst) 0

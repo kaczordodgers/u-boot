@@ -19,4 +19,7 @@ int apple_spmi_ext_read(struct udevice *bus, u8 sid, u8 reg, u8 *buf, size_t len
 int apple_spmi_ext_write(struct udevice *bus, u8 sid, u8 reg, const u8 *buf,
 			 size_t len);
 
+/* Test aid: what the stage before U-Boot sends a port controller at the end */
+int apple_spmi_shutdown(struct udevice *bus, u8 sid);
+
 #endif
